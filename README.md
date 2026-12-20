@@ -6,6 +6,8 @@ One DSH session can keep several labeled Codex threads. Continue a thread for th
 
 > **Current release: 0.11.17.** Tested with DSH `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3` and `0.3.0-rc.4` on Windows 11 (including TokenWorks 0.3.3 built on DSH `0.3.0-rc.3`, and the rc.4 combo web profile on rc.4), and exercised on Linux and macOS CI with Codex CLI `0.166.0-alpha.5.1`. See [Compatibility](#compatibility). 0.11.14 added the shared vertical sidebar footer stack (`[data-dsh-card-stack]`) for the no-dock fallback; 0.11.15 added the dismissible quiet hint row (`×`, remembered per plugin version) and the logo-install wording; 0.11.16 removes the empty fallback stack after a real dock HMR/replacement takes the card back; 0.11.17 makes `dock.define()` re-entrancy-safe when the dock emits synchronously from `define()`.
 
+> **Local fork note:** this checkout carries a local patch on top of v0.11.17 (commit `4a46f0a`): opt-in per-call `cwd`, catalog-aware model-family fallback, configurable developer instructions and usage prompt. See [docs/LOCAL-PATCHES.md](docs/LOCAL-PATCHES.md).
+
 ## What you get
 
 - Seven native tools: `codex_ask`, `codex_poll`, `codex_cancel`, `codex_status`, `codex_quota`, `codex_history`, `codex_reset`.
@@ -72,13 +74,13 @@ There is no fake one-click install button when the host cannot support it.
 
 | Tool | Purpose |
 |---|---|
-| `codex_ask` | Send a request to the active, labeled, or new thread (`thread`, `thread_id`, `new_thread`, `label`, `model`, `effort`, `purpose`). |
+| `codex_ask` | Send a request to the active, labeled, or new thread (`thread`, `thread_id`, `new_thread`, `label`, `model`, `effort`, `purpose`, optional `cwd`). |
 | `codex_poll` | Collect a running or finished turn. |
 | `codex_cancel` | Interrupt the current turn. |
 | `codex_status` | App-server connection, threads, active thread, quota, and last error. |
 | `codex_quota` | Five-hour and weekly remaining quota, without starting a turn. |
 | `codex_history` | Read a thread's turns, answers, commands, files, and provenance. |
-| `codex_reset` | Start a new labeled thread without deleting old threads. |
+| `codex_reset` | Start a new labeled thread without deleting old threads (optional `cwd`). |
 
 Routing is deterministic: the caller chooses a `purpose`, and the plugin maps it to a model family and effort. It does not infer the purpose from message text or length. A thread's model is pinned at creation; effort can change per turn.
 
@@ -126,10 +128,16 @@ All fields are optional. Set them in the `codex-advisor` bundle config.
 | `codexArgv` | `null` | Full argv override for wrappers/tests. |
 | `codexArgs` | `[]` | Extra args after `app-server --stdio`. |
 | `model` | `""` | Fallback model for new threads; a family alias resolves to the latest visible version. |
+| `fallbackModel` | `""` | Model id or family alias used when the requested family is not offered by the account (`model/list`). Must actually be offered to take effect; otherwise the account default (or first visible) model is used. An empty catalog keeps the static family fallback. |
 | `reasoningEffort` | `""` | Fallback effort for new/continued turns. |
 | `modelCatalogTtlMs` | `300000` | Cache for `model/list`; refreshed on new-thread routing. |
 | `sandbox` | `workspace-write` | `read-only` for advice-only use. |
+| `allowDangerFullAccess` | `false` | Must be `true` before `sandbox: danger-full-access` is accepted. That mode runs Codex commands with the user's full rights and no sandbox; use it only when the Codex CLI cannot provision its Windows sandbox from this host. |
 | `approvalPolicy` | `never` | Interactive approvals are auto-declined. |
+| `cwd` | `""` | Default working directory when the DSH session has none. Per-call `cwd` overrides it only inside `allowedCwdRoots`. |
+| `allowedCwdRoots` | `[]` | Directories under which `codex_ask` / `codex_reset` may run a thread via the optional `cwd` argument. Empty disables per-call `cwd`. Paths are realpath-resolved before the containment check. |
+| `developerInstructions` | `null` | `null` keeps the built-in English advisor directive; `""` sends none; any other string replaces it for new, resumed and reset threads. |
+| `usagePrompt` | `null` | `null` keeps the built-in usage section injected into the DSH system prompt; `""` disables the injection; any other string replaces it. |
 | `defaultWaitSeconds` / `maxWaitSeconds` | `180` / `1800` | `codex_ask` wait behavior. |
 | `idleRecycleMs` | `600000` | Close an idle app-server process; `0` disables. |
 | `maxThreads` | `100` | Bound-session eviction limit. |
@@ -145,6 +153,8 @@ All fields are optional. Set them in the `codex-advisor` bundle config.
 - Codex runs as a stdio child process; this plugin opens no listening port.
 - Credentials remain in your Codex profile (`~/.codex`); the plugin does not read or copy `auth.json`.
 - The default sandbox is `workspace-write`, which allows the advisor to modify the session working directory. Use `sandbox: read-only` for advice-only use, and review `activity.files` / `activity.commands`.
+- Per-call `cwd` is opt-in: with `allowedCwdRoots` empty it is rejected (`CODEX_CWD_NOT_ALLOWED`). Allowed paths must be existing absolute directories whose real path lies under a configured root; a thread keeps the directory it was created in (`CODEX_CWD_MISMATCH`, use `new_thread: true` to switch).
+- `sandbox: danger-full-access` is rejected unless `allowDangerFullAccess: true` is also set. It disables Codex's command sandbox (useful when CLI sandbox provisioning fails on the host); keep `approvalPolicy: never`, restrict `allowedCwdRoots`, and review the diff.
 - Interactive approvals are declined automatically; declined requests are counted in `activity.declined`.
 - State is stored under `$DSH_HOME/codex-advisor/{state.json,events.ndjson}`. It may contain recent prompt/answer digests for recovery; set `digestBytes: 0` to disable digests. Uninstalling does not delete the state directory.
 - Network access: GitHub API for release checks, and whatever the Codex CLI itself uses for your account. No telemetry is sent by this plugin.
@@ -155,6 +165,7 @@ All fields are optional. Set them in the `codex-advisor` bundle config.
 - **Linux / macOS:** discovery looks for `codex` on `PATH` and then the `@openai/codex` npm bin; `codexCommand` or `codexArgv` overrides both. Unit tests (including cross-platform discovery) and both harnesses run on `ubuntu-latest` and `macos-latest` in CI; Windows 11 remains the primary GUI-tested desktop. Unix npm-global installs whose wrapper is not named `codex` should set `codexCommand`.
 - **Split-pane focus is tested against the latest `dsh-multiview` only** (`0.1.20` at this release, on DSH `0.2.2-rc.1`). This plugin does not carry per-version shims for older split-view plugins: if a split-view release changes its focus semantics, the supported target moves to that newer release rather than adding backward compatibility. If you use an older `dsh-multiview`, focus following is unsupported and may stick to the last-mounted pane.
 - Codex `app-server` is an experimental interface. A thread has one writer; if Codex Desktop holds the thread, the bridge reports `CODEX_THREAD_BUSY`.
+- Model routing follows `model/list`: when the requested family is absent from a non-empty catalog, the plugin falls back to `fallbackModel` if offered, otherwise the account default/first visible model, and reports `model_fallback` in the result. Exact model ids not offered by a populated catalog are rejected with `CODEX_BAD_ARGS`. Effort rules still apply to the actual model (a fallback to `luna` is floored at `max` effort and is not treated as an expensive family).
 - Quota and account model availability are controlled by Codex, not this plugin.
 - Markdown rendering covers headings, lists, code fences, inline code, emphasis, links, blockquotes, and rules. Tables, images, and raw HTML are not rendered as HTML.
 - Historical turns created before per-turn provenance existed may not show an effort footnote.

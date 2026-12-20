@@ -63,7 +63,7 @@ test('manager keeps one thread across asks and resumes it in a new manager', asy
 
 test('quota exhaustion fails before starting a turn', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'advisor-mgr-'));
-  const { manager } = makeManager({ mode: 'quota', dir, statePath: join(dir, 'state.json') });
+  const { manager } = makeManager({ mode: 'quota', dir, statePath: join(dir, 'fake-state.json') });
   await assert.rejects(
     manager.ask({ message: 'hello' }, execFor()),
     (err) => err.code === 'CODEX_QUOTA_EXCEEDED' && /resets at/.test(err.message),
@@ -73,7 +73,7 @@ test('quota exhaustion fails before starting a turn', async () => {
 
 test('slow turn returns running, then poll completes it', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'advisor-mgr-'));
-  const { manager } = makeManager({ mode: 'slow', dir, statePath: join(dir, 'state.json') });
+  const { manager } = makeManager({ mode: 'slow', dir, statePath: join(dir, 'fake-state.json') });
   const running = await manager.ask({ message: 'slow', wait_seconds: 0 }, execFor());
   assert.equal(running.status, 'running');
   assert.ok(running.turn_id);
@@ -85,7 +85,7 @@ test('slow turn returns running, then poll completes it', async () => {
 
 test('a completion after an ask timeout is persisted for the card', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'advisor-mgr-'));
-  const { manager } = makeManager({ mode: 'slow', dir, statePath: join(dir, 'state.json') });
+  const { manager } = makeManager({ mode: 'slow', dir, statePath: join(dir, 'fake-state.json') });
   const running = await manager.ask({ message: 'slow', wait_seconds: 0 }, execFor());
   assert.equal(running.status, 'running');
   assert.ok(running.turn_id);
@@ -101,7 +101,7 @@ test('a completion after an ask timeout is persisted for the card', async () => 
 
 test('cancel interrupts a running turn', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'advisor-mgr-'));
-  const { manager } = makeManager({ mode: 'slow', dir, statePath: join(dir, 'state.json') });
+  const { manager } = makeManager({ mode: 'slow', dir, statePath: join(dir, 'fake-state.json') });
   const running = await manager.ask({ message: 'slow', wait_seconds: 0 }, execFor());
   assert.equal(running.status, 'running');
   const cancelled = await manager.cancel({ turn_id: running.turn_id }, execFor());
@@ -111,7 +111,7 @@ test('cancel interrupts a running turn', async () => {
 
 test('approval mode surfaces a declined approval', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'advisor-mgr-'));
-  const { manager } = makeManager({ mode: 'approval', dir, statePath: join(dir, 'state.json') });
+  const { manager } = makeManager({ mode: 'approval', dir, statePath: join(dir, 'fake-state.json') });
   const result = await manager.ask({ message: 'go' }, execFor());
   assert.equal(result.status, 'completed');
   assert.match(result.answer, /approval=decline/);
@@ -121,7 +121,7 @@ test('approval mode surfaces a declined approval', async () => {
 
 test('file changes are surfaced in activity', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'advisor-mgr-'));
-  const { manager } = makeManager({ mode: 'files', dir, statePath: join(dir, 'state.json') });
+  const { manager } = makeManager({ mode: 'files', dir, statePath: join(dir, 'fake-state.json') });
   const result = await manager.ask({ message: 'edit' }, execFor());
   assert.equal(result.status, 'completed');
   assert.ok(result.activity.files.some((file) => file.paths.includes('src/app.js')));
@@ -146,7 +146,7 @@ test('missing bound thread fails closed to a new thread with the digest brief', 
 
 test('status reports app-server and binding facts', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'advisor-mgr-'));
-  const { manager } = makeManager({ dir, statePath: join(dir, 'state.json') });
+  const { manager } = makeManager({ dir, statePath: join(dir, 'fake-state.json') });
   await manager.ask({ message: 'hello' }, execFor());
   const status = await manager.status({}, execFor());
   assert.equal(status.status, 'ok');
@@ -172,7 +172,7 @@ test('tool result renders the turn model and effort instead of the config fallba
 
 test('labeled threads pin a model while effort can vary', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'advisor-mgr-'));
-  const { manager } = makeManager({ dir, statePath: join(dir, 'state.json') });
+  const { manager } = makeManager({ dir, statePath: join(dir, 'fake-state.json') });
   const first = await manager.ask({ message: 'implement a small parser' }, execFor());
   assert.equal(first.status, 'completed');
   assert.equal(first.model, 'gpt-6.1-terra');
@@ -225,7 +225,7 @@ test('purpose routing uses terra for general/explore and follows the newest mode
     { id: 'gpt-6.1-luna', hidden: false },
     { id: 'gpt-6.3-luna', hidden: true },
   ];
-  const { manager } = makeManager({ dir, statePath: join(dir, 'state.json'), models });
+  const { manager } = makeManager({ dir, statePath: join(dir, 'fake-state.json'), models });
 
   const general = await manager.ask({ message: 'general question', purpose: 'general' }, execFor('general'));
   assert.equal(general.model, 'gpt-6.2-terra');

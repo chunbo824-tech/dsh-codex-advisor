@@ -1,0 +1,34 @@
+# 发布→移植流程的 codex-advisor 配置示例（本地补丁）
+# 用法：合并到 DSH profile 的插件配置，把 codex-advisor 行替换为下面的 config。
+# 路径按本机实际安装位置修改。
+
+- id: codex-advisor
+  name: dsh-codex-advisor
+  config:
+    enabled: true
+    # 只有这些目录之下的 cwd 才允许被 codex_ask / codex_reset 指定。
+    allowedCwdRoots:
+      - 'D:\评估\dsh-rp-card-mcp\.sync\candidates'
+    # 本机账号的 model/list 只有 luna 家族；缺失的家族回退到它。
+    fallbackModel: luna
+    # 无人值守移植：不等待卡片上的人工点击。若账号有 terra/sol/astra 且想逐次确认，改为 true。
+    approvalForExpensive: false
+    # 本机实测：由 DSH 启动的 Codex CLI 无法创建 Windows 沙箱进程，且其命令以低完整性级别运行，
+    # 只能写入带低完整性标签的 DSH 工作区目录。本机实际使用 danger-full-access + allowDangerFullAccess: true，
+    # 候选目录也需要位于低完整性可写的工作区（或由管理员按需授予相应标签/ACL）。
+    # 沙箱能正常工作的机器保持 workspace-write 即可，不要把 allowDangerFullAccess 设为 true。
+    sandbox: workspace-write
+    allowDangerFullAccess: false
+    # 替换内置的英文“顾问”指令；"" 表示完全不发送。
+    developerInstructions: |
+      你是 DSH 派来的上游移植工程师。只在当前工作目录内读写文件、运行命令和测试；不修改该目录之外的任何内容。
+      按任务说明完成移植，保留本项目已有的本地改动与安全限制。
+      完成后把完整改动说明、跳过项及原因、测试结果写入当前工作目录的 SYNC-REPORT.md；对话里只回复中文简短摘要（不超过 300 字）。
+    # 替换注入 DSH 系统提示词的用法说明；"" 表示不注入。
+    usagePrompt: |
+      ## Codex 移植通道
+      - 上游发布后的移植任务通过 codex_* 工具交给本机 Codex CLI。Codex 是执行方；你负责派单、轮询、验收与向用户汇报。
+      - 派单：codex_ask({ message, cwd, label, new_thread: true, purpose: 'implement', wait_seconds: 60 })；cwd 必须是 allowedCwdRoots 下的候选 project 目录（绝对路径）。同一版本后续追问复用该线程（传 thread 或 thread_id），不要重复 new_thread。
+      - 轮询：返回 status=running 时，用 codex_poll({ thread_id, turn_id, wait_seconds: 120 }) 连续轮询直到 completed/failed/cancelled；不要长时间离开等待窗口，否则只能取到截断摘要。需要中止用 codex_cancel。
+      - 验收：以候选目录里的实际文件改动和本地测试结果为准；完整报告读 SYNC-REPORT.md。检查结果里的 model 与 model_fallback；出现 model_fallback 时向用户说明实际使用的模型。
+      - 不要自动合并、推送或发布；把候选路径、测试结果、改动摘要与待人工确认项报告给用户。

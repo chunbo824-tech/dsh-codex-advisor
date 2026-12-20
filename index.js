@@ -12,7 +12,7 @@ import {
   TOOL_NAMES,
   buildTools,
   resolveConfig,
-  usageSectionText,
+  resolveUsagePrompt,
 } from './lib/manager.mjs';
 import { AdvisorStore } from './lib/store.mjs';
 import { nodeSpawn } from './lib/spawn.mjs';
@@ -95,11 +95,12 @@ export function apply(ctx, rawConfig = {}) {
 
   try {
     const systemPrompt = typeof ctx.get === 'function' ? ctx.get('systemPrompt') : ctx.systemPrompt;
-    if (systemPrompt && typeof systemPrompt.section === 'function') {
+    const usageText = resolveUsagePrompt(config);
+    if (systemPrompt && typeof systemPrompt.section === 'function' && usageText.trim()) {
       const dispose = systemPrompt.section({
         name: 'codex-advisor:usage',
         order: config.promptSectionOrder,
-        text: usageSectionText(config),
+        text: usageText,
       });
       if (typeof dispose === 'function') disposers.push(dispose);
     }
