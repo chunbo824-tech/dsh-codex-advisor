@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-advisor",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Persistent Codex advisor threads for DeepSeek Harness sessions, with a Codex trail, a sidebar status card, model/effort provenance, and opt-in automatic continuation after the 5-hour quota resets (fork).",
   "private": false,
   "type": "module",

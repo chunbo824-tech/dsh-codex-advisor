@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     // Bumped with every release. The Host reports its own running version in
     // snapshot.source.version; a difference means the renderer still runs an
     // older bundle (reload) or a newer bundle than the Host (restart DSH).
-    const CLIENT_VERSION = '0.12.0';
+    const CLIENT_VERSION = '0.13.0';
 
     let fallbackT = (key) => key;
     let activeSessionId = null;
@@ -319,12 +319,13 @@ window.__ModuleLoader__.load({
       cardWaiting: '还没有回答',
       autoModeOff: '手动模式',
       autoModeOn: '自动模式',
-      autoToggleHint: '开启后，Codex 5 小时额度中断会在 5 小时 01 分后自动发送交接指令。',
+      autoToggleHint: '开启后，额度失败且两份交接文件写入验证后，等到 reset+1 分钟启动新的 Codex 线程。',
       autoWarning: '自动发送期间请勿关闭 Codex 或 DSH，不要关闭或切换代理。',
       autoArmed: '自动模式已开启；等待额度中断事件。',
-      autoWaiting: '已授权：将在 {when} 自动发送交接指令。',
-      autoSending: '正在自动发送交接指令…',
-      autoSent: '已自动发送上次交接指令。',
+      autoWaitingHandoff: '等待 DSH 写入 PROGRESS.md 与 CONTINUE.md；确认前不会发等待。',
+      autoWaiting: '交接文件已验证：将在 {when} 启动新的 Codex 线程。',
+      autoSending: '正在唤醒已授权的 DSH 会话启动新线程…',
+      autoSent: '已通知 DSH 在新线程中继续；不是原额度耗尽线程。',
       autoFailed: '自动发送失败：{message}',
     };
 
@@ -411,12 +412,13 @@ window.__ModuleLoader__.load({
       cardWaiting: 'No answer yet',
       autoModeOff: 'Manual mode',
       autoModeOn: 'Automatic mode',
-      autoToggleHint: 'When on, a Codex 5-hour quota interruption triggers the handoff instruction automatically after 5 h 01 min.',
+      autoToggleHint: 'When on, after a quota failure and verified handoff files, a NEW Codex thread starts at reset + 1 minute.',
       autoWarning: 'Do not close Codex or DSH, or close/switch your proxy, during automatic sending.',
       autoArmed: 'Automatic mode is on; waiting for a quota interruption event.',
-      autoWaiting: 'Authorized: the handoff instruction will be sent automatically at {when}.',
-      autoSending: 'Sending the handoff instruction automatically…',
-      autoSent: 'The last handoff instruction was sent automatically.',
+      autoWaitingHandoff: 'Waiting for DSH to write PROGRESS.md and CONTINUE.md; no timer starts until both exist.',
+      autoWaiting: 'Handoff files verified: a NEW Codex thread starts at {when}.',
+      autoSending: 'Waking the authorized DSH session to start a new thread…',
+      autoSent: 'DSH was asked to continue in a NEW thread; the quota-exhausted thread is not reused.',
       autoFailed: 'Automatic send failed: {message}',
     };
 
@@ -2043,6 +2045,7 @@ window.__ModuleLoader__.load({
       let autoDetail = '';
       if (autoEnabled) {
         if (autoMode.state === 'armed') autoDetail = t('autoArmed');
+        else if (autoMode.state === 'waiting_handoff') autoDetail = t('autoWaitingHandoff');
         else if (autoMode.state === 'waiting' && autoMode.due_at) autoDetail = t('autoWaiting').replace('{when}', formatWhen(autoMode.due_at, t));
         else if (autoMode.state === 'sending') autoDetail = t('autoSending');
         else if (autoMode.state === 'sent') autoDetail = t('autoSent');

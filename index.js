@@ -23,6 +23,12 @@ import { PANEL_DOCK_SPEC, PANEL_DOCK_VERSION, needsInstall, readInstalledVersion
 
 export const name = 'codex-advisor';
 export const inject = ['tools'];
+const activeManagers = new WeakMap();
+
+/** Quota coordinator access to the embedded Advisor manager for this plugin context. */
+export function managerForContext(ctx) {
+  return activeManagers.get(ctx) ?? null;
+}
 
 export function apply(ctx, rawConfig = {}) {
   const config = resolveConfig(rawConfig ?? {});
@@ -70,6 +76,7 @@ export function apply(ctx, rawConfig = {}) {
   };
 
   const manager = new AdvisorManager({ ctx, config, store, logger: log, spawn, cwdResolver });
+  activeManagers.set(ctx, manager);
   const updateService = new UpdateService(ctx, { currentVersion: PLUGIN_VERSION });
   // Registration health is surfaced through /ping so a DSH release that changes
   // the tool registry contract is diagnosable without reading host logs.
@@ -109,6 +116,7 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   const dispose = async () => {
+    if (activeManagers.get(ctx) === manager) activeManagers.delete(ctx);
     for (const disposer of disposers.reverse()) {
       try { await disposer?.(); } catch { /* ignore */ }
     }

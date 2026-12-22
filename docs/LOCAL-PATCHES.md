@@ -1,4 +1,4 @@
-# 本地补丁说明（fork 0.12.0；基于上游 main 4a46f0a / 上游版本 0.11.17）
+# 本地补丁说明（fork 0.13.0；基于上游 main 4a46f0a / 上游版本 0.11.17）
 
 本目录是 `chunbo824-tech/dsh-codex-advisor`，即 `Awenforever/dsh-codex-advisor` 的 fork，用于“上游发布新版本后，由 DSH 指挥本机 Codex 做移植”的流程。fork 自有版本从 **0.12.0** 起（package.json、Host `PLUGIN_VERSION`、客户端 `CLIENT_VERSION`、app-server `clientInfo.version` 保持一致）；上游基线版本是 `0.11.17`。补丁内容以本文与 git 历史为准。协议与工具用法同上游 README，以下只记录新增与变化。
 
@@ -75,21 +75,23 @@
 - `usagePrompt` 改成“派单/轮询/验收”说明，替换上游的顾问定位。
 - 长任务连续调用 `codex_poll`（`wait_seconds` 不超过 600）接住完成瞬间；错过窗口后 `codex_poll` 只返回 `idle` 加不超过约 2048 字符的摘要。
 
-## 改动五：额度恢复后的可选自动续跑（0.12.0）
+## 改动五：可选自动续跑（0.12.0 引入；0.13.0 改为文件门控 + 新线程）
 
 - 卡片下端新增一个 `role="switch"` 开关；右侧文字随开关在 **手动模式**（默认）和 **自动模式** 间切换。当前 DSH 会话内点击才会把 `enabled` POST 到 `/plugins/dsh-codex-advisor/auto`，属于用户显式授权；不是配置文件里的默认行为。
 - 自动模式开启时，开关下方以主题错误红色显示：**“自动发送期间请勿关闭 Codex 或 DSH，不要关闭或切换代理。”**
 - `auto_mode` 状态只存在当前 Host 进程、按 DSH 会话隔离。关闭或重载 DSH/插件后回到手动模式，未到期的定时器和旧的授权不保留。自动等待期间 `scheduleIdle` 不回收 Codex app-server，保证连接还在。
-- 在自动模式下，`codex_ask`/`codex_poll` 的一次 `CODEX_QUOTA_EXCEEDED`（包括延迟 poll 的 `idle + last_failure` 分支）记录为一次失败事件，从观测到失败的时刻起 **5 小时 01 分钟（18,060,000 ms）后**触发一次续跑；重复观测同一失败/重复轮询不会延迟计时或叠加计时器。
-- 到期后通过同一个持久 Codex 线程、同一工作区发送一条续跑指令。若线程 cwd 下存在常规文件 `.codex-handoff/CONTINUE.md`（≤48,000 字节、非符号链接），把该文本附入指令；否则发送保守的通用续跑提示并要求读取 `.codex-handoff/PROGRESS.md`（若存在）。工作区位于 DSH home、不在 `allowedCwdRoots` 或不安全时拒绝发送。
-- 自动发送只尝试一次。网络/代理错误或再次额度不足记为失败状态（卡片显示 `自动发送失败`），不自动循环；用户可关闭再打开开关重新授权重试。用户的正常手动轮次成功完成后会取消待发定时器。自动模式在成功后保持开启，下一次新的额度失败会再次计时。
-- `snapshot` 增加 `auto_mode` 字段（`enabled/state/due_at/failed_at/last_attempt_at/last_sent_at/last_error` 等）；可选状态 `off/armed/waiting/sending/sent/failed`。设置接口只接受 JSON 布尔 `enabled` 和字符串 `session_id`。
-- 新增 `lib/auto.mjs` 与 `test/auto.test.mjs`（8 项）。全套 `node --test --test-force-exit test/*.test.mjs`：**88 项通过**。未用真实 Codex 消耗额度验证自动发送（验证环境关闭了 Codex）；到期发送路径用 fake app-server 和可注入时钟测试。
+- **0.13.0（完整循环）**：额度失败只登记 `waiting_handoff`，不立即计时。必须等 `autoHandoffDir`（默认 `.codex-handoff`，配额包会传入其 `handoffDir`）下 `PROGRESS.md` 与 `CONTINUE.md` 都是失败后新写入的非空普通文件，通过 `autoHandoffReady()`（非符号链接、realpath 在 workspace 内、mtime 不早于失败时刻）后才计时。Advisor 每 2 秒检查一次。
+- 有 `resetAt` 时等待到 **resetAt + 1 分钟**；无 `resetAt` 才回退到失败后 5 小时 01 分钟（18,060,000ms）。重复 poll / 重复 Hook 不会叠加计时器；`auto_mode` 状态新增 `waiting_handoff`，并带 `workspace/handoff_ready_at`。
+- 到点后不再直接向旧线程发送，而是通过 DSH `sessionController.prompt` 唤醒授权 DSH 会话，让它调用 `codex_ask(new_thread:true)`（不传 per-call cwd，使用当前 DSH workspace）。`CONTINUE.md` 内容附在给 codex_ask 的 message 中。这样下一次额度失败仍会经过正常的 `tools/post-execute` 监听，从而可反复循环。旧额度耗尽线程不会复用。
+- 自动授权是与当前 DSH 会话绑定且按 workspace 匹配的内存权限。`setAutoMode(key, true)` 从 `agents.get(key).session.header.cwd` 记录 workspace；外部 Codex Hook 事件可经 `noteExternalQuotaFailure()` 匹配同 workspace 的已授权会话。`setAutoMode` 初始 armed 状态即保留 workspace；正常 `markSuccess` 不再清 workspace。
+- 自动唤醒只有一次；文件缺失、工作区不合法（DSH home）、DSH 没有回应等进入 `failed`，不自我循环。用户关闭再开可重试；关闭/重载 DSH 回到手动。等待文件/定时期间 `hasWaiting()` 为真，Advisor 暂停 app-server 闲置回收。
+- `snapshot.auto_mode` 字段含 `enabled/state/due_at/failed_at/reset_at/workspace/handoff_ready_at/last_attempt_at/last_sent_at/last_error`；可选状态 `off/armed/waiting_handoff/waiting/sending/sent/failed`。设置接口只接受 JSON 布尔 `enabled` 和字符串 `session_id`。
+- 新增 `test/auto.test.mjs` 9 项，全套 **89 项通过**（含外部 hook 事件 workspace 匹配、文件门控、reset+1m、唤醒新线程、失败不循环）。未用真实 Codex 额度验证新线程循环；到期路径用 fake app-server/sessionController 和可注入时钟测试。
 
 ## 测试
 
 - 新增 `test/local-patch.test.mjs`（13 项）：cwd 默认禁用、允许目录内绑定、越界/同前缀兄弟目录/相对路径/不存在/文件/目录链接逃逸拒绝、换目录需新线程、`codex_reset` 的 `cwd`、模型回退顺序与 `model_fallback` 报告、不可用 `fallbackModel` 跳过、回退到 luna 不触发审批、`developerInstructions` 三态在 start/resume/reset 的行为、`usagePrompt` 三态与配置校验、`danger-full-access` 需显式开关并传给线程。
-- 全量：`node --test --test-force-exit test/*.test.mjs` → 88 项通过（含 8 项自动续跑测试）。
+- 全量：`node --test --test-force-exit test/*.test.mjs` → 89 项通过（含 9 项自动续跑测试）。
 - 未实测：真实 Codex 额度耗尽后的 5 小时等待与自动发送（会消耗额度）；自动模式到期发送只用 fake app-server + 可控时钟验证。真实 UI 开关/警告在实际 DSH 客户端刷新后的显示仍需按截图/宿主加载检查。
 
 ## 变更文件
