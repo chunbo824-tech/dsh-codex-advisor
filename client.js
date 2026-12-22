@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     // Bumped with every release. The Host reports its own running version in
     // snapshot.source.version; a difference means the renderer still runs an
     // older bundle (reload) or a newer bundle than the Host (restart DSH).
-    const CLIENT_VERSION = '0.11.17';
+    const CLIENT_VERSION = '0.12.0';
 
     let fallbackT = (key) => key;
     let activeSessionId = null;
@@ -317,6 +317,15 @@ window.__ModuleLoader__.load({
       cardFailed: '上次轮次没有完成',
       cardPending: '这次请求没有拿到回答，可在 Codex 轨迹里查看状态',
       cardWaiting: '还没有回答',
+      autoModeOff: '手动模式',
+      autoModeOn: '自动模式',
+      autoToggleHint: '开启后，Codex 5 小时额度中断会在 5 小时 01 分后自动发送交接指令。',
+      autoWarning: '自动发送期间请勿关闭 Codex 或 DSH，不要关闭或切换代理。',
+      autoArmed: '自动模式已开启；等待额度中断事件。',
+      autoWaiting: '已授权：将在 {when} 自动发送交接指令。',
+      autoSending: '正在自动发送交接指令…',
+      autoSent: '已自动发送上次交接指令。',
+      autoFailed: '自动发送失败：{message}',
     };
 
     const en = {
@@ -400,6 +409,15 @@ window.__ModuleLoader__.load({
       cardFailed: 'The last turn did not complete',
       cardPending: 'The last request has no answer yet; open the Codex trail for the status',
       cardWaiting: 'No answer yet',
+      autoModeOff: 'Manual mode',
+      autoModeOn: 'Automatic mode',
+      autoToggleHint: 'When on, a Codex 5-hour quota interruption triggers the handoff instruction automatically after 5 h 01 min.',
+      autoWarning: 'Do not close Codex or DSH, or close/switch your proxy, during automatic sending.',
+      autoArmed: 'Automatic mode is on; waiting for a quota interruption event.',
+      autoWaiting: 'Authorized: the handoff instruction will be sent automatically at {when}.',
+      autoSending: 'Sending the handoff instruction automatically…',
+      autoSent: 'The last handoff instruction was sent automatically.',
+      autoFailed: 'Automatic send failed: {message}',
     };
 
     async function getJson(path, params, options = {}) {
@@ -1777,6 +1795,7 @@ window.__ModuleLoader__.load({
       const [markHovered, setMarkHovered] = React.useState(false);
       const [installOpen, setInstallOpen] = React.useState(false);
       const [prefsOpen, setPrefsOpen] = React.useState(false);
+      const [autoBusy, setAutoBusy] = React.useState(false);
       const sessionId = useActiveSession();
       const updateState = useUpdate();
       const [updateOpen, setUpdateOpen] = React.useState(false);
@@ -2011,6 +2030,27 @@ window.__ModuleLoader__.load({
           .then(function () { return load(); })
           .catch(function (err) { setError(err && err.message ? err.message : String(err)); });
       };
+      const autoMode = snapshot && snapshot.auto_mode ? snapshot.auto_mode : { enabled: false, state: 'off' };
+      const autoEnabled = autoMode.enabled === true;
+      const toggleAutoMode = function () {
+        if (!sessionId || autoBusy) return;
+        setAutoBusy(true);
+        postJson('plugins/dsh-codex-advisor/auto', { session_id: sessionId, enabled: !autoEnabled })
+          .then(function () { return load(); })
+          .catch(function (err) { setError(err && err.message ? err.message : String(err)); })
+          .finally(function () { setAutoBusy(false); });
+      };
+      let autoDetail = '';
+      if (autoEnabled) {
+        if (autoMode.state === 'armed') autoDetail = t('autoArmed');
+        else if (autoMode.state === 'waiting' && autoMode.due_at) autoDetail = t('autoWaiting').replace('{when}', formatWhen(autoMode.due_at, t));
+        else if (autoMode.state === 'sending') autoDetail = t('autoSending');
+        else if (autoMode.state === 'sent') autoDetail = t('autoSent');
+        else if (autoMode.state === 'failed') {
+          const why = autoMode.last_error && (autoMode.last_error.message || autoMode.last_error.code) || '';
+          autoDetail = t('autoFailed').replace('{message}', String(why));
+        }
+      }
       const prefs = renderPrefsControls({
         t: t,
         open: prefsOpen,
@@ -2021,6 +2061,86 @@ window.__ModuleLoader__.load({
         onToggle: setPrefsOpen,
         onPick: function (kind, value) { setPrefsOpen(false); savePrefs(kind, value); },
       });
+      const autoControl = sessionId ? h('div', {
+        'data-codex-advisor-auto-mode': '',
+        style: {
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 4,
+          minWidth: 0,
+          marginTop: 1,
+          paddingTop: 6,
+          borderTop: '1px solid var(--dsw-alias-border-l1)',
+        },
+      },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 } },
+          h('button', {
+            type: 'button',
+            role: 'switch',
+            'aria-checked': autoEnabled,
+            'aria-label': autoEnabled ? t('autoModeOn') : t('autoModeOff'),
+            'data-codex-advisor-auto-toggle': autoEnabled ? 'on' : 'off',
+            title: t('autoToggleHint'),
+            disabled: autoBusy || !sessionId,
+            onClick: toggleAutoMode,
+            style: {
+              position: 'relative',
+              width: 30,
+              height: 17,
+              padding: 0,
+              border: '1px solid ' + (autoEnabled ? THEME.accent : 'var(--dsw-alias-border-l1)'),
+              borderRadius: 99,
+              background: autoEnabled ? THEME.accent : 'var(--dsw-alias-bg-module-platform)',
+              cursor: autoBusy || !sessionId ? 'default' : 'pointer',
+              opacity: autoBusy ? 0.65 : 1,
+              flex: '0 0 auto',
+              transition: 'background 120ms ease, border-color 120ms ease',
+            },
+          },
+            h('span', {
+              'aria-hidden': true,
+              style: {
+                position: 'absolute',
+                top: 1,
+                left: autoEnabled ? 14 : 1,
+                width: 13,
+                height: 13,
+                borderRadius: 99,
+                background: 'var(--dsw-alias-bg-layer-1)',
+                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.22)',
+                transition: 'left 120ms ease',
+              },
+            })),
+          h('span', {
+            'data-codex-advisor-auto-label': '',
+            style: {
+              fontSize: 11,
+              fontWeight: 600,
+              lineHeight: 1.3,
+              color: autoEnabled ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+            },
+          }, autoEnabled ? t('autoModeOn') : t('autoModeOff'))),
+        autoEnabled ? h('div', {
+          'data-codex-advisor-auto-warning': '',
+          role: 'alert',
+          style: {
+            color: THEME.error,
+            fontSize: 10,
+            lineHeight: 1.45,
+            fontWeight: 600,
+            overflowWrap: 'anywhere',
+          },
+        }, t('autoWarning')) : null,
+        autoEnabled && autoDetail ? h('div', {
+          'data-codex-advisor-auto-status': '',
+          style: {
+            color: autoMode.state === 'failed' ? THEME.error : 'var(--dsw-alias-label-secondary)',
+            fontSize: 9.5,
+            lineHeight: 1.4,
+            overflowWrap: 'anywhere',
+          },
+        }, autoDetail) : null,
+      ) : null;
       // dsh-panel-dock passes its own props (including a geometry style) and
       // owns the panel slot; spread them onto the single root and keep style
       // last so the dock's width/flex wins. The fallback path positions itself
@@ -2269,6 +2389,7 @@ window.__ModuleLoader__.load({
             cursor: 'pointer',
           },
         }, '×')) : null,
+      autoControl,
       updateOpen && modalUpdate ? h(UpdateModal, {
         update: modalUpdate,
         onClose: () => setUpdateOpen(false),

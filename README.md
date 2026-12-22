@@ -6,7 +6,24 @@ One DSH session can keep several labeled Codex threads. Continue a thread for th
 
 > **Upstream base release: 0.11.17.** Tested with DSH `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3` and `0.3.0-rc.4` on Windows 11 (including TokenWorks 0.3.3 built on DSH `0.3.0-rc.3`, and the rc.4 combo web profile on rc.4), and exercised on Linux and macOS CI with Codex CLI `0.166.0-alpha.5.1`. See [Compatibility](#compatibility). 0.11.14 added the shared vertical sidebar footer stack (`[data-dsh-card-stack]`) for the no-dock fallback; 0.11.15 added the dismissible quiet hint row (`×`, remembered per plugin version) and the logo-install wording; 0.11.16 removes the empty fallback stack after a real dock HMR/replacement takes the card back; 0.11.17 makes `dock.define()` re-entrancy-safe when the dock emits synchronously from `define()`.
 
-> **Fork/repository notice — not the upstream release:** this repository is **chunbo824-tech's** GitHub fork of **Awenforever/dsh-codex-advisor**. Its `main` (`51e5637`, parent upstream `4a46f0a`) carries forks-only patches; `package.json` still reports `version: "0.11.17"` for compatibility, not because this tree equals upstream tag `v0.11.17` (`b67fa1a`). Upstream v0.11.17/original main **do not** have per-call `cwd`, `allowedCwdRoots`, configurable instructions, or the fork's model fallback. Download/install this fork's `main`, not the upstream archive, when you need these patches. Original authorship and MIT license remain unchanged; see [docs/LOCAL-PATCHES.md](docs/LOCAL-PATCHES.md).
+> **Fork/repository notice — not the upstream release:** this repository is **chunbo824-tech's** GitHub fork of **Awenforever/dsh-codex-advisor**, based on upstream main `4a46f0a`. Fork release **0.12.0** carries fork-only patches (the substantive previous patch commit was `51e5637`); upstream v0.11.17 tag (`b67fa1a`) and original main **do not** have per-call `cwd`, `allowedCwdRoots`, configurable instructions, the fork's model fallback, or automatic resume. Download/install this fork's `main`, not the upstream archive, when you need these features. Original authorship and MIT license remain unchanged; see [docs/LOCAL-PATCHES.md](docs/LOCAL-PATCHES.md).
+
+## Fork-only: automatic resume after a 5-hour quota failure
+
+The **Codex Advisor** card has a switch at its bottom. Its label on the right reads **手动模式 / Manual mode** when off and **自动模式 / Automatic mode** when on. Turning it on is an explicit, per-DSH-session authorization. While it is on, a red warning appears directly below:
+
+> **自动发送期间请勿关闭 Codex 或 DSH，不要关闭或切换代理。**
+> Do not close Codex or DSH, or close/switch your proxy, during automatic sending.
+
+How it behaves:
+
+- Default is manual: quota exhaustion returns the normal failure and does not send anything later.
+- If the session is in automatic mode, a `CODEX_QUOTA_EXCEEDED` observed for `codex_ask`/`codex_poll` arms a one-shot timer for **exactly 5 hours 01 minute after the failure is observed** (18,060,000 ms). The small 1-minute buffer leaves time for the provider's window to recover.
+- At the due time, **the same DSH session's bound Codex thread** receives one continuation message. If the thread's real workspace has a regular, non-symlink `.codex-handoff/CONTINUE.md` (≤48,000 bytes), that text is included; otherwise Advisor sends a safe generic instruction to continue and to read `.codex-handoff/PROGRESS.md` if present. It also refuses an unsafe workspace (DSH home/profile or outside `allowedCwdRoots`).
+- The waiting timer does not auto-retry: if the automatic attempt errors (network, proxy, quota still exhausted), the card shows `自动发送失败` and stays failed until the user explicitly toggles off/on. A manual turn that completes first supersedes the pending timer. Re-polling the same old quota failure cannot arm the timer twice.
+- While a timer is waiting, idle recycling of the Codex app-server is paused so the local connection is not closed out from under the pending send. This is why the warning says not to close Codex/DSH or switch proxy.
+- **The authorization and timer are in-memory only.** Closing/reloading DSH (or a plugin reload) returns the switch to manual, cancels pending timers, and never emits a stale automatic prompt. The user must re-enable it after such a restart.
+- This automatic continuation is implemented by this fork's host; it works without the quota-handoff reminder, but when both are installed the reminder asks DSH to prepare the two handoff files before the timer fires.
 
 ## What you get
 

@@ -133,6 +133,21 @@ test('client follows DSH theme tokens instead of a fixed light palette', () => {
   assert.match(source, /plugins\/dsh-codex-advisor\/approval/);
   assert.match(source, /plugins\/dsh-codex-advisor\/cancel/);
   assert.match(source, /plugins\/dsh-codex-advisor\/prefs/);
+  assert.match(source, /plugins\/dsh-codex-advisor\/auto/);
+  assert.match(source, /data-codex-advisor-auto-toggle/);
+  assert.match(source, /data-codex-advisor-auto-label/);
+  assert.match(source, /data-codex-advisor-auto-warning/);
+  assert.match(source, /data-codex-advisor-auto-status/);
+  assert.match(source, /role: 'switch'/);
+  assert.match(source, /'aria-checked': autoEnabled/);
+  assert.match(source, /autoModeOff: '手动模式'/);
+  assert.match(source, /autoModeOn: '自动模式'/);
+  assert.match(source, /自动发送期间请勿关闭 Codex 或 DSH，不要关闭或切换代理。/);
+  assert.match(source, /autoModeOff: 'Manual mode'/);
+  assert.match(source, /autoModeOn: 'Automatic mode'/);
+  assert.match(source, /autoEnabled \? t\('autoModeOn'\) : t\('autoModeOff'\)/);
+  assert.match(source, /autoEnabled \? h\('div'/);
+  assert.match(source, /color: THEME\.error/);
   // The selectors are a compact chip + inline menu, not native selects.
   assert.match(source, /renderPrefsControls/);
   assert.match(source, /data-codex-advisor-prefs-menu/);
@@ -234,7 +249,7 @@ test('client registers, renders, and resolves split-pane session focus', async (
   assert.equal(hooks.compareVersion('0.11.11', '0.11.10'), 1);
   assert.equal(hooks.compareVersion('0.11.11', '0.11.11'), 0);
   assert.equal(hooks.VersionMismatch({ t, hostVersion: hooks.CLIENT_VERSION }), null);
-  const older = hooks.VersionMismatch({ t, hostVersion: '0.11.99' });
+  const older = hooks.VersionMismatch({ t, hostVersion: '99.0.0' });
   assert.equal(older.type, 'button');
   assert.equal(older.props['data-codex-advisor-version-mismatch'], 'client-older');
   assert.match(older.children[0], /reloadUiShort/);

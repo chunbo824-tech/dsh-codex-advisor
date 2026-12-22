@@ -339,6 +339,26 @@ function registerWebRoutes(ctx, manager, updateService, disposers, log, toolHeal
       writeJson(response, 500, { ok: false, code: err?.code ?? 'CODEX_INTERNAL', message: err?.message ?? String(err) });
     }
   });
+  register('/plugins/dsh-codex-advisor/auto', async (request, response) => {
+    if (!acceptApplyRequest(ctx, request, response)) return;
+    try {
+      const body = await readJsonBody(request);
+      const key = typeof body?.session_id === 'string' && body.session_id ? body.session_id : null;
+      if (!key) {
+        writeJson(response, 400, { ok: false, code: 'CODEX_BAD_ARGS', message: 'session_id is required' });
+        return;
+      }
+      if (typeof body?.enabled !== 'boolean') {
+        writeJson(response, 400, { ok: false, code: 'CODEX_BAD_ARGS', message: 'enabled must be a boolean' });
+        return;
+      }
+      const autoMode = manager.setAutoMode(key, body.enabled);
+      log('info', { event: 'auto-mode-request', sessionKey: key, enabled: body.enabled, state: autoMode.state });
+      writeJson(response, 200, { ok: true, auto_mode: autoMode });
+    } catch (err) {
+      writeJson(response, 500, { ok: false, code: err?.code ?? 'CODEX_INTERNAL', message: err?.message ?? String(err) });
+    }
+  });
   // Opportunistic refresh: only queries when a Codex client is already up, so a
   // card poll never spawns one.
   register('/plugins/dsh-codex-advisor/snapshot', async (request, response) => {
