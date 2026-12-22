@@ -1,4 +1,4 @@
-# 本地补丁说明（fork 0.13.0；基于上游 main 4a46f0a / 上游版本 0.11.17）
+# 本地补丁说明（fork 0.14.0；基于上游 main 4a46f0a / 上游版本 0.11.17）
 
 本目录是 `chunbo824-tech/dsh-codex-advisor`，即 `Awenforever/dsh-codex-advisor` 的 fork，用于“上游发布新版本后，由 DSH 指挥本机 Codex 做移植”的流程。fork 自有版本从 **0.12.0** 起（package.json、Host `PLUGIN_VERSION`、客户端 `CLIENT_VERSION`、app-server `clientInfo.version` 保持一致）；上游基线版本是 `0.11.17`。补丁内容以本文与 git 历史为准。协议与工具用法同上游 README，以下只记录新增与变化。
 
@@ -88,10 +88,18 @@
 - `snapshot.auto_mode` 字段含 `enabled/state/due_at/failed_at/reset_at/workspace/handoff_ready_at/last_attempt_at/last_sent_at/last_error`；可选状态 `off/armed/waiting_handoff/waiting/sending/sent/failed`。设置接口只接受 JSON 布尔 `enabled` 和字符串 `session_id`。
 - 新增 `test/auto.test.mjs` 9 项，全套 **89 项通过**（含外部 hook 事件 workspace 匹配、文件门控、reset+1m、唤醒新线程、失败不循环）。未用真实 Codex 额度验证新线程循环；到期路径用 fake app-server/sessionController 和可注入时钟测试。
 
+## 改动六：新窗口交接合同 v1.0.0（0.14.0）
+
+- 新增 `lib/handoff-contract.mjs`（与 quota v1.4.0 的 vendored 副本相同），`validateHandoffBundle()` 对 `PROGRESS.md` + `CONTINUE.md` + `MANIFEST.json` 三件套做确定性强校验：incident/workspace/failed_at/reset_at 绑定、项目目标/约束/权威输入 sha256、阶段/task 状态桶、证据/未验证/阻塞/next_step、必填标题顺序、占位符拒绝、文件 mtime 必须严格晚于 failed_at、Markdown 字节数和 SHA-256 必须匹配。详见 quota `docs/HANDOFF-CONTRACT.md` 及本仓库镜像。
+- `AutoResume.noteFailure()` 生成稳定 `incident_id`（`inc-` + 24 hex）；`stateFor/pendingHandoffs` 提供它和 `handoff_validation`。外部 hook 事件可用 `noteExternalQuotaFailure(..., incidentId)` 绑定同一 ID。
+- `checkAutoHandoffs()` 先过旧的 fresh-file 快检，再调用 validator；只有 `ok:true` 才 `markHandoffReady`，失败保留 `waiting_handoff` 并在 auto state 中带主错误码。`autoContinue()` 到点再次验证（`CODEX_AUTO_HANDOFF_INVALID`），任何校验失败都不会生成自动 `codex_ask`。`auto_mode.handoff_validation` 可供 UI 显示主错误码。
+- Auto 提示更新为要求“续跑前已验证三件套”，`buildAutoResumeMessage` 仍读同一 `CONTINUE.md`。默认仍为手动，授权/计时仍仅内存。
+- 全量 **90 项通过**（自动续跑 10 项；新增反例：仅两份旧文件 → `E_FILE_MISSING` 不 arm，篡改正文 → `E_HASH` 不 arm，修复后通过）。仍未用真实 Codex 额度循环验证。
+
 ## 测试
 
 - 新增 `test/local-patch.test.mjs`（13 项）：cwd 默认禁用、允许目录内绑定、越界/同前缀兄弟目录/相对路径/不存在/文件/目录链接逃逸拒绝、换目录需新线程、`codex_reset` 的 `cwd`、模型回退顺序与 `model_fallback` 报告、不可用 `fallbackModel` 跳过、回退到 luna 不触发审批、`developerInstructions` 三态在 start/resume/reset 的行为、`usagePrompt` 三态与配置校验、`danger-full-access` 需显式开关并传给线程。
-- 全量：`node --test --test-force-exit test/*.test.mjs` → 89 项通过（含 9 项自动续跑测试）。
+- 全量：`node --test --test-force-exit test/*.test.mjs` → 90 项通过（含 10 项自动续跑测试）。
 - 未实测：真实 Codex 额度耗尽后的 5 小时等待与自动发送（会消耗额度）；自动模式到期发送只用 fake app-server + 可控时钟验证。真实 UI 开关/警告在实际 DSH 客户端刷新后的显示仍需按截图/宿主加载检查。
 
 ## 变更文件

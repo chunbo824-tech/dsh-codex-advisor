@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     // Bumped with every release. The Host reports its own running version in
     // snapshot.source.version; a difference means the renderer still runs an
     // older bundle (reload) or a newer bundle than the Host (restart DSH).
-    const CLIENT_VERSION = '0.13.0';
+    const CLIENT_VERSION = '0.14.0';
 
     let fallbackT = (key) => key;
     let activeSessionId = null;
@@ -323,6 +323,7 @@ window.__ModuleLoader__.load({
       autoWarning: '自动发送期间请勿关闭 Codex 或 DSH，不要关闭或切换代理。',
       autoArmed: '自动模式已开启；等待额度中断事件。',
       autoWaitingHandoff: '等待 DSH 写入 PROGRESS.md 与 CONTINUE.md；确认前不会发等待。',
+      autoInvalidHandoff: '交接文件不合格（{code}）；运行 quota_handoff_validate 查看修正项。',
       autoWaiting: '交接文件已验证：将在 {when} 启动新的 Codex 线程。',
       autoSending: '正在唤醒已授权的 DSH 会话启动新线程…',
       autoSent: '已通知 DSH 在新线程中继续；不是原额度耗尽线程。',
@@ -416,6 +417,7 @@ window.__ModuleLoader__.load({
       autoWarning: 'Do not close Codex or DSH, or close/switch your proxy, during automatic sending.',
       autoArmed: 'Automatic mode is on; waiting for a quota interruption event.',
       autoWaitingHandoff: 'Waiting for DSH to write PROGRESS.md and CONTINUE.md; no timer starts until both exist.',
+      autoInvalidHandoff: 'Handoff contract failed ({code}); run quota_handoff_validate for fixes.',
       autoWaiting: 'Handoff files verified: a NEW Codex thread starts at {when}.',
       autoSending: 'Waking the authorized DSH session to start a new thread…',
       autoSent: 'DSH was asked to continue in a NEW thread; the quota-exhausted thread is not reused.',
@@ -2045,7 +2047,11 @@ window.__ModuleLoader__.load({
       let autoDetail = '';
       if (autoEnabled) {
         if (autoMode.state === 'armed') autoDetail = t('autoArmed');
-        else if (autoMode.state === 'waiting_handoff') autoDetail = t('autoWaitingHandoff');
+        else if (autoMode.state === 'waiting_handoff') {
+          autoDetail = autoMode.handoff_validation?.primary_code
+            ? t('autoInvalidHandoff').replace('{code}', autoMode.handoff_validation.primary_code)
+            : t('autoWaitingHandoff');
+        }
         else if (autoMode.state === 'waiting' && autoMode.due_at) autoDetail = t('autoWaiting').replace('{when}', formatWhen(autoMode.due_at, t));
         else if (autoMode.state === 'sending') autoDetail = t('autoSending');
         else if (autoMode.state === 'sent') autoDetail = t('autoSent');

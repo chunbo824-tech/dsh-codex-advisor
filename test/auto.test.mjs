@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -214,10 +215,88 @@ function managerWithClock(mode, workspace, clock) {
   return { manager, store, prompts };
 }
 const execFor = (id = 'sess-auto') => ({ agent: { id }, signal: new AbortController().signal });
-function writeHandoff(workspace, label = 'checkpoint B') {
+function writeHandoff(workspace, manager, label = 'checkpoint B') {
   mkdirSync(join(workspace, '.codex-handoff'), { recursive: true });
-  writeFileSync(join(workspace, '.codex-handoff', 'PROGRESS.md'), 'Progress for the task.\n');
-  writeFileSync(join(workspace, '.codex-handoff', 'CONTINUE.md'), `Continue the interrupted task with ${label}.\n`);
+  const state = manager.autoStateFor('sess-auto');
+  const nextText = `Continue the interrupted task with ${label} and verify its actual result before reporting.`;
+  const progress = [
+    '# PROGRESS — new-window handoff contract v1.0.0',
+    '',
+    '## 项目目标与边界',
+    `The project goal is to finish the test fixture ${label}. This is a real project-state document, not a plugin self-test. It must not claim work is verified without evidence.`,
+    '',
+    '## 权威输入',
+    '- `project.md` is the current project brief for this fixture; all status below comes from that input.',
+    '',
+    '## 当前阶段与任务状态',
+    '- Phase phase-1: one task accepted, none in progress, no rework, no blockers and none not started.',
+    '',
+    '## 已验证与证据',
+    '- The fixture input exists at project.md and the task ledger reports one accepted task.',
+    '',
+    '## 变更文件',
+    '- The handoff files in .codex-handoff are generated for this incident; no project source was changed.',
+    '',
+    '## 测试与未验证',
+    '- No project test was executed here; this is recorded as an explicit unverified item, not a pass.',
+    '- Unknown: whether the next tool call succeeds; we will verify its actual result in the new window.',
+    '',
+    '## 阻塞与下一步',
+    `- The only next step is: ${nextText}`,
+    '',
+  ].join('\n');
+  const cont = [
+    '# CONTINUE — 新 Codex 窗口续跑',
+    '',
+    `Work only in: ${workspace}`,
+    'Read PROGRESS.md and MANIFEST.json first; do not resume the old long conversation.',
+    '',
+    '## 开工定位',
+    '- You are in phase-1. The test fixture has one accepted task and no known blockers. Read project.md before acting.',
+    '',
+    '## 当前任务',
+    '- Verify the accepted task and execute only the first step below; do not widen the task scope.',
+    '',
+    '## 约束和授权',
+    '- Only the listed workspace is writable. No real user data or secrets are in scope. Anything not listed is unauthorized.',
+    '',
+    '## 第一步',
+    nextText,
+    '',
+    '## 不要做',
+    '- Do not retry the old quota-exhausted thread, do not infer success without output, and do not modify unrelated files.',
+    '',
+  ].join('\n');
+  const progressPath = join(workspace, '.codex-handoff', 'PROGRESS.md');
+  const continuePath = join(workspace, '.codex-handoff', 'CONTINUE.md');
+  const projectPath = join(workspace, 'project.md');
+  writeFileSync(projectPath, 'Current fixture project brief: verify the accepted task.\n');
+  writeFileSync(progressPath, progress);
+  writeFileSync(continuePath, cont);
+  const digest = (buffer) => createHash('sha256').update(buffer).digest('hex');
+  const manifest = {
+    schema: 'dsh.codex.quota-handoff', version: '1.0.0',
+    incident: { id: state.incident_id, failed_at: state.failed_at, reset_at: state.reset_at },
+    workspace, generated_at: new Date().toISOString(),
+    project: {
+      name: 'Contract fixture project', goal: 'Verify the new-window handoff contract fixture using observed evidence only.',
+      constraints: ['stay inside this workspace', 'do not claim an unrun test passed'],
+      authoritative_inputs: [{ path: 'project.md', role: 'current fixture brief', sha256: digest(Buffer.from('Current fixture project brief: verify the accepted task.\n')) }],
+    },
+    phase: { id: 'phase-1', summary: 'One accepted task; no blockers; the fixture is ready for its documented next check.' },
+    tasks: { source: 'project.md', as_of: new Date().toISOString(), total: 1, accepted: ['T0 fixture task'], in_progress: [], rework: [], blocked: [], not_started: [] },
+    changes: ['No project source changed; only .codex-handoff fixture files were created.'],
+    tests: ['No project test was run in this fixture; recorded as unverified, not as a pass.'],
+    verified: [{ claim: 'The project brief and task ledger exist and were read.', evidence: 'project.md' }],
+    unverified: [{ item: 'Whether the next check succeeds', reason: 'The check must be run in the new window.' }],
+    blockers: [],
+    next_step: { id: 'N1', text: nextText },
+    files: {
+      progress: { path: 'PROGRESS.md', bytes: Buffer.byteLength(progress), sha256: digest(Buffer.from(progress)) },
+      continue: { path: 'CONTINUE.md', bytes: Buffer.byteLength(cont), sha256: digest(Buffer.from(cont)) },
+    },
+  };
+  writeFileSync(join(workspace, '.codex-handoff', 'MANIFEST.json'), JSON.stringify(manifest, null, 2) + '\n');
 }
 
 test('quota failure through a codex_ask call waits for DSH handoff files before arming an automatic wake', async () => {
@@ -234,7 +313,7 @@ test('quota failure through a codex_ask call waits for DSH handoff files before 
     assert.equal(state.state, 'waiting_handoff');
     assert.equal(state.workspace, workspace);
     assert.equal(clock.timers.length, 0, 'no wait timer before PROGRESS.md and CONTINUE.md exist');
-    writeHandoff(workspace);
+    writeHandoff(workspace, manager);
     await manager.checkAutoHandoffs();
     const armed = manager.autoStateFor('sess-auto');
     assert.equal(armed.state, 'waiting');
@@ -255,11 +334,11 @@ test('at due time the authorized DSH session is woken to start a NEW thread, nev
     ({ manager } = managerWithClock('normal', workspace, clock));
     await manager.ask({ message: 'original task' }, execFor());
     const record = manager.store.get('sess-auto');
-    writeHandoff(workspace);
-    manager.setAutoMode('sess-auto', true);
     const failedAt = new Date(Date.now() - 1000).toISOString();
     const resetAt = new Date(Date.now() + 60_000).toISOString();
+    manager.setAutoMode('sess-auto', true);
     manager.recordAutoQuotaFailure('sess-auto', { failedAt, resetAt, threadId: record.threadId, workspace });
+    writeHandoff(workspace, manager);
     await manager.checkAutoHandoffs();
     assert.equal(manager.snapshot({}, execFor()).auto_mode.state, 'waiting');
     await clock.timers[0].fn();
@@ -297,7 +376,45 @@ test('an external Codex hook failure arms auto only for a DSH session authorized
     assert.equal(clock.timers.length, 0);
     // A DSH-path duplicate for the same live cycle must not create another wait.
     assert.deepEqual(manager.noteExternalQuotaFailure({ workspace, failedAt, threadId: 'external-thread' }), []);
-    writeHandoff(workspace, 'external checkpoint');
+    writeHandoff(workspace, manager, 'external checkpoint');
+    await manager.checkAutoHandoffs();
+    assert.equal(manager.autoStateFor('sess-auto').state, 'waiting');
+    assert.equal(clock.timers.length, 1);
+  } finally {
+    if (manager) await manager.dispose();
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('the contract gate rejects old two-file handoffs and placeholder or hash-only content', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'advisor-auto-contract-'));
+  const clock = fakeTimers(Date.now());
+  let manager;
+  try {
+    ({ manager } = managerWithClock('normal', workspace, clock));
+    manager.setAutoMode('sess-auto', true);
+    manager.recordAutoQuotaFailure('sess-auto', {
+      failedAt: new Date(Date.now() - 1000).toISOString(),
+      resetAt: new Date(Date.now() + 60_000).toISOString(),
+      threadId: 'thread-old', workspace,
+    });
+    mkdirSync(join(workspace, '.codex-handoff'), { recursive: true });
+    writeFileSync(join(workspace, '.codex-handoff', 'PROGRESS.md'), 'Progress for the task.\n');
+    writeFileSync(join(workspace, '.codex-handoff', 'CONTINUE.md'), 'Continue the interrupted task.\n');
+    await manager.checkAutoHandoffs();
+    assert.equal(manager.autoStateFor('sess-auto').state, 'waiting_handoff');
+    assert.equal(manager.autoStateFor('sess-auto').handoff_validation.primary_code, 'E_FILE_MISSING');
+    assert.equal(clock.timers.length, 0, 'the old existence-only bundle cannot arm a timer');
+
+    writeHandoff(workspace, manager);
+    const progress = join(workspace, '.codex-handoff', 'PROGRESS.md');
+    writeFileSync(progress, readFileSync(progress, 'utf8') + '\ntampered after manifest\n');
+    await manager.checkAutoHandoffs();
+    assert.equal(manager.autoStateFor('sess-auto').state, 'waiting_handoff');
+    assert.equal(manager.autoStateFor('sess-auto').handoff_validation.primary_code, 'E_HASH');
+    assert.equal(clock.timers.length, 0);
+
+    writeHandoff(workspace, manager);
     await manager.checkAutoHandoffs();
     assert.equal(manager.autoStateFor('sess-auto').state, 'waiting');
     assert.equal(clock.timers.length, 1);
