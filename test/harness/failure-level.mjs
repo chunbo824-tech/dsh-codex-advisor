@@ -33,6 +33,7 @@ const webServer = {
 };
 const ctx = {
   tools: toolsService,
+  connection: { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
   workingDirectory: { ensure: async () => CWD },
   systemPrompt: { section: () => () => {} },
   get(name) {
@@ -41,6 +42,7 @@ const ctx = {
     if (name === 'workingDirectory') return ctx.workingDirectory;
     if (name === 'systemPrompt') return ctx.systemPrompt;
     if (name === 'webServer') return webServer;
+    if (name === 'connection') return ctx.connection;
     return undefined;
   },
   on(event, handler) { if (event === 'dispose') disposeHandlers.push(handler); },

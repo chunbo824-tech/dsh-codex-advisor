@@ -175,10 +175,11 @@ function managerWithClock(mode, workspace, clock) {
   const store = new AdvisorStore({ dir: join(workspace, 'advisor-state') });
   store.load();
   const prompts = [];
+  const sessionWorkspace = { current: workspace };
   const ctx = {
     get(name) {
       if (name === 'agents') {
-        return { get: (id) => id === 'sess-auto' ? { session: { header: { cwd: workspace } } } : undefined };
+        return { get: (id) => id === 'sess-auto' ? { session: { header: { cwd: sessionWorkspace.current } } } : undefined };
       }
       if (name === 'sessionController') {
         return {
@@ -212,7 +213,7 @@ function managerWithClock(mode, workspace, clock) {
     now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer,
     log: () => {},
   });
-  return { manager, store, prompts };
+  return { manager, store, prompts, sessionWorkspace };
 }
 const execFor = (id = 'sess-auto') => ({ agent: { id }, signal: new AbortController().signal });
 function writeHandoff(workspace, manager, label = 'checkpoint B') {
@@ -349,6 +350,7 @@ test('at due time the authorized DSH session is woken to start a NEW thread, nev
     assert.equal(prompts[0].sessionId, 'sess-auto');
     const text = prompts[0].content[0].text;
     assert.match(text, /new_thread: true/);
+    assert.ok(text.includes(JSON.stringify(workspace)), 'the wake prompt must pass the validated workspace as explicit cwd');
     assert.match(text, /BEGIN MESSAGE FOR codex_ask/);
     assert.match(text, /checkpoint B/);
     assert.match(text, /never resume the old quota-exhausted thread/i);
@@ -357,6 +359,36 @@ test('at due time the authorized DSH session is woken to start a NEW thread, nev
   } finally {
     if (manager) await manager.dispose();
     rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('auto resume refuses the due-time wake if the DSH session workspace changed after verification', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'advisor-auto-workspace-'));
+  const other = mkdtempSync(join(tmpdir(), 'advisor-auto-other-'));
+  const clock = fakeTimers(Date.now());
+  let manager;
+  try {
+    let sessionWorkspace;
+    ({ manager, sessionWorkspace } = managerWithClock('normal', workspace, clock));
+    manager.setAutoMode('sess-auto', true);
+    manager.recordAutoQuotaFailure('sess-auto', {
+      failedAt: new Date(Date.now() - 1000).toISOString(),
+      resetAt: new Date(Date.now() + 60_000).toISOString(),
+      threadId: 'thread-old', workspace,
+    });
+    writeHandoff(workspace, manager);
+    await manager.checkAutoHandoffs();
+    assert.equal(manager.autoStateFor('sess-auto').state, 'waiting');
+    sessionWorkspace.current = other;
+    await clock.timers[0].fn();
+    const state = manager.autoStateFor('sess-auto');
+    assert.equal(state.state, 'failed');
+    assert.equal(state.last_error.code, 'CODEX_AUTO_WORKSPACE_CHANGED');
+    assert.equal(manager.ctx.get('sessionController')._prompts.length, 0);
+  } finally {
+    if (manager) await manager.dispose();
+    rmSync(workspace, { recursive: true, force: true });
+    rmSync(other, { recursive: true, force: true });
   }
 });
 

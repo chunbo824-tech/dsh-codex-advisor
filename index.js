@@ -208,7 +208,6 @@ function registerWebRoutes(ctx, manager, updateService, disposers, log, toolHeal
     log('debug', { event: 'web-routes-unavailable' });
     return;
   }
-  clearStaleRoutes(webServer, log);
   log('info', { event: 'web-routes-registered', version: PLUGIN_VERSION });
   const register = (path, handler) => {
     try {
@@ -372,7 +371,7 @@ function registerWebRoutes(ctx, manager, updateService, disposers, log, toolHeal
   register('/plugins/dsh-codex-advisor/snapshot', async (request, response) => {
     if (!acceptReadRequest(ctx, request, response)) return;
     try {
-      await manager.refreshQuota({ allowSpawn: true });
+      await manager.refreshQuota({ allowSpawn: false });
       writeJson(response, 200, manager.snapshot({}, routeExec(request)));
     } catch (err) {
       writeJson(response, 500, { ok: false, code: 'CODEX_INTERNAL', message: err?.message ?? String(err) });
@@ -413,25 +412,10 @@ function acceptReadRequest(ctx, request, response) {
     writeJson(response, 405, { error: 'method-not-allowed' }, { allow: 'GET, HEAD' });
     return false;
   }
-  if (!isDesktopHost(ctx)) {
-    let connection;
-    try {
-      connection = ctx.get('connection');
-    } catch {
-      connection = null;
-    }
-    if (connection && typeof connection.requestRejection === 'function') {
-      let rejection;
-      try {
-        rejection = connection.requestRejection(request);
-      } catch {
-        rejection = 403;
-      }
-      if (rejection !== undefined && rejection !== null) {
-        writeJson(response, rejection, { error: 'unauthorized' });
-        return false;
-      }
-    }
+  const rejection = connectionRejection(ctx, request);
+  if (rejection !== null) {
+    writeJson(response, rejection, { error: 'unauthorized' });
+    return false;
   }
   if (request.method === 'HEAD') {
     response.writeHead(200, JSON_HEADERS);
@@ -446,27 +430,42 @@ function acceptApplyRequest(ctx, request, response) {
     writeJson(response, 405, { error: 'method-not-allowed' }, { allow: 'POST' });
     return false;
   }
-  if (!isDesktopHost(ctx)) {
-    let connection;
-    try {
-      connection = ctx.get('connection');
-    } catch {
-      connection = null;
-    }
-    if (connection && typeof connection.requestRejection === 'function') {
-      let rejection;
-      try {
-        rejection = connection.requestRejection(request);
-      } catch {
-        rejection = 403;
-      }
-      if (rejection !== undefined && rejection !== null) {
-        writeJson(response, rejection, { error: 'unauthorized' });
-        return false;
-      }
-    }
+  const rejection = connectionRejection(ctx, request);
+  if (rejection !== null) {
+    writeJson(response, rejection, { error: 'unauthorized' });
+    return false;
   }
   return true;
+}
+
+/**
+ * Every route requires the DSH connection layer to admit the request. A
+ * deployment-shape check (desktop process, loopback listener) is not an
+ * authorization credential. If the host has no admission service, deny.
+ */
+export function connectionRejection(ctx, request) {
+  let connection = null;
+  try { connection = ctx.get('connection') ?? ctx.connection ?? null; } catch { connection = null; }
+  if (!connection) return 503;
+  if (typeof connection.admit === 'function') {
+    try {
+      const admission = connection.admit({
+        headers: request.headers ?? {},
+        method: request.method,
+        url: request.url,
+        socket: request.socket,
+      });
+      if (admission?.peer?.principal?.kind === 'owner') return null;
+      return admission?.rejection ?? 401;
+    } catch { return 401; }
+  }
+  if (typeof connection.requestRejection === 'function') {
+    try {
+      const rejection = connection.requestRejection(request);
+      return rejection === undefined || rejection === null ? null : rejection;
+    } catch { return 401; }
+  }
+  return 503;
 }
 
 function readJsonBody(request, maxBytes = 64 * 1024) {
@@ -515,16 +514,6 @@ function queryOf(request) {
   } catch {
     return new URL('http://localhost/');
   }
-}
-
-function isDesktopHost(ctx) {
-  try {
-    if (ctx.get('desktopProfiles') || ctx.get('desktopPnpm')) return true;
-  } catch {
-    // fall through to process-shape detection
-  }
-  const argv = Array.isArray(process.argv) ? process.argv.join(' ').toLowerCase() : '';
-  return argv.includes('dsh-desktop-host');
 }
 
 function writeJson(response, status, body, extraHeaders = {}) {

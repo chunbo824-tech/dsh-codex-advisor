@@ -1,4 +1,4 @@
-# 本地补丁说明（fork 0.14.0；基于上游 main 4a46f0a / 上游版本 0.11.17）
+# 本地补丁说明（fork 0.15.0；基于上游 main 4a46f0a / 上游版本 0.11.17）
 
 本目录是 `chunbo824-tech/dsh-codex-advisor`，即 `Awenforever/dsh-codex-advisor` 的 fork，用于“上游发布新版本后，由 DSH 指挥本机 Codex 做移植”的流程。fork 自有版本从 **0.12.0** 起（package.json、Host `PLUGIN_VERSION`、客户端 `CLIENT_VERSION`、app-server `clientInfo.version` 保持一致）；上游基线版本是 `0.11.17`。补丁内容以本文与 git 历史为准。协议与工具用法同上游 README，以下只记录新增与变化。
 
@@ -110,3 +110,11 @@
 - `index.js`：按 `usagePrompt` 决定是否注入用法段。
 - `README.md`、`docs/LOCAL-PATCHES.md`、`docs/porting-release.example.yml`。
 - `test/local-patch.test.mjs`、`test/manager.test.mjs`（仅测试状态文件名隔离）。
+
+
+## 改动七：独立审查后的安全加固（0.15.0）
+
+- HTTP 路由全部要求 DSH `connection.admit` 返回 owner principal，缺服务返回 503；移除桌面部署形态绕过、未认证 route 清除和 snapshot 的隐式 app-server spawn。
+- 自动续跑恢复时用 `workingDirectory.get(session)` 重新确认当前 workspace 与已校验交接一致，并向 DSH 给出显式的已验证 `cwd`；自动失败绑定真实 thread cwd，处理 preflight 无 thread 的 cwd。
+- 合同 validator 改用受限文件描述符读取，权威输入禁止中间链接/超限读取，返回同一读取快照的正文供唤醒 prompt 使用；严格 ISO 时间和 task bucket 去重。
+- 详见 quota `docs/HANDOFF-CONTRACT.md`。独立审查仍有未闭环项；0.15.0 尚未重新通过审查。
