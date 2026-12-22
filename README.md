@@ -4,9 +4,9 @@ A persistent **Codex advisor** for [DeepSeek Harness](https://github.com/deepsee
 
 One DSH session can keep several labeled Codex threads. Continue a thread for the same objective, or start another for a different aspect or model class. Codex runs through the official `codex app-server` protocol under your existing ChatGPT/Codex login, so it uses your Codex quota rather than a separate API key.
 
-> **Current release: 0.11.17.** Tested with DSH `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3` and `0.3.0-rc.4` on Windows 11 (including TokenWorks 0.3.3 built on DSH `0.3.0-rc.3`, and the rc.4 combo web profile on rc.4), and exercised on Linux and macOS CI with Codex CLI `0.166.0-alpha.5.1`. See [Compatibility](#compatibility). 0.11.14 added the shared vertical sidebar footer stack (`[data-dsh-card-stack]`) for the no-dock fallback; 0.11.15 added the dismissible quiet hint row (`×`, remembered per plugin version) and the logo-install wording; 0.11.16 removes the empty fallback stack after a real dock HMR/replacement takes the card back; 0.11.17 makes `dock.define()` re-entrancy-safe when the dock emits synchronously from `define()`.
+> **Upstream base release: 0.11.17.** Tested with DSH `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3` and `0.3.0-rc.4` on Windows 11 (including TokenWorks 0.3.3 built on DSH `0.3.0-rc.3`, and the rc.4 combo web profile on rc.4), and exercised on Linux and macOS CI with Codex CLI `0.166.0-alpha.5.1`. See [Compatibility](#compatibility). 0.11.14 added the shared vertical sidebar footer stack (`[data-dsh-card-stack]`) for the no-dock fallback; 0.11.15 added the dismissible quiet hint row (`×`, remembered per plugin version) and the logo-install wording; 0.11.16 removes the empty fallback stack after a real dock HMR/replacement takes the card back; 0.11.17 makes `dock.define()` re-entrancy-safe when the dock emits synchronously from `define()`.
 
-> **Local fork note:** this checkout carries a local patch on top of v0.11.17 (commit `4a46f0a`): opt-in per-call `cwd`, catalog-aware model-family fallback, configurable developer instructions and usage prompt. See [docs/LOCAL-PATCHES.md](docs/LOCAL-PATCHES.md).
+> **Fork/repository notice — not the upstream release:** this repository is **chunbo824-tech's** GitHub fork of **Awenforever/dsh-codex-advisor**. Its `main` (`51e5637`, parent upstream `4a46f0a`) carries forks-only patches; `package.json` still reports `version: "0.11.17"` for compatibility, not because this tree equals upstream tag `v0.11.17` (`b67fa1a`). Upstream v0.11.17/original main **do not** have per-call `cwd`, `allowedCwdRoots`, configurable instructions, or the fork's model fallback. Download/install this fork's `main`, not the upstream archive, when you need these patches. Original authorship and MIT license remain unchanged; see [docs/LOCAL-PATCHES.md](docs/LOCAL-PATCHES.md).
 
 ## What you get
 
@@ -40,7 +40,7 @@ The plugin is not affiliated with OpenAI or DeepSeek. It uses your existing Code
 Install the release tarball through DSH's plugin manager:
 
 ```text
-https://github.com/Awenforever/dsh-codex-advisor/archive/refs/tags/v0.11.17.tar.gz
+https://github.com/chunbo824-tech/dsh-codex-advisor/archive/refs/heads/main.tar.gz
 ```
 
 After installation, add/keep the `codex-advisor` bundle and restart DSH if the Host requests it. A client-bundle change may require a full DSH quit/reopen or a page reload; the Codex tab and sidebar card appear after the client bundle is reloaded.
@@ -50,12 +50,14 @@ After installation, add/keep the `codex-advisor` bundle and restart DSH if the H
 ### Web / CLI profile
 
 ```powershell
-dsh plugin --profile <profile> add https://github.com/Awenforever/dsh-codex-advisor/archive/refs/tags/v0.11.17.tar.gz
+dsh plugin --profile <profile> add https://github.com/chunbo824-tech/dsh-codex-advisor/archive/refs/heads/main.tar.gz
 ```
 
 Then restart that DSH profile. For the app-managed `desktop` profile, use the app's plugin manager instead of editing the profile by hand.
 
 ## Updates
+
+> **Fork caveat:** the inherited updater in `lib/update.mjs` still asks the original upstream repository for its latest release. An upstream release does not contain these fork patches. Do not let an upstream update replace this fork; wait for the maintainer to port and review it. The local DSH profile may also use a linked checkout instead of the archive flow below.
 
 The version badge checks the latest non-prerelease GitHub release. On DSH builds that expose an official `pluginUpdates` service, the modal can install automatically.
 

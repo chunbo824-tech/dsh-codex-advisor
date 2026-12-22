@@ -7,13 +7,13 @@
   "main": "index.js",
   "author": "Awenforever",
   "license": "MIT",
-  "homepage": "https://github.com/Awenforever/dsh-codex-advisor#readme",
+  "homepage": "https://github.com/chunbo824-tech/dsh-codex-advisor#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Awenforever/dsh-codex-advisor.git"
+    "url": "git+https://github.com/chunbo824-tech/dsh-codex-advisor.git"
   },
   "bugs": {
-    "url": "https://github.com/Awenforever/dsh-codex-advisor/issues"
+    "url": "https://github.com/chunbo824-tech/dsh-codex-advisor/issues"
   },
   "keywords": [
     "dsh",
